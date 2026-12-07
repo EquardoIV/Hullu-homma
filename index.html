@@ -468,6 +468,30 @@
   @media (max-width: 480px) {
     .grid { grid-template-columns: repeat(4, 1fr); }
   }
+
+  /* ---------- Kevyt tila puhelimille: pois raskaat sumennukset ja jatkuvat animaatiot ---------- */
+  @media (max-width: 600px), (pointer: coarse) {
+    /* Revontulet ilman sumennusta ja animaatiota (blur on puhelimelle erittäin raskas) */
+    .aurora {
+      filter: none; animation: none; opacity: .8;
+      background: radial-gradient(ellipse at 50% 30%, rgba(0,255,170,.10), rgba(120,80,255,.08) 45%, transparent 70%);
+    }
+    h1 { animation: none; text-shadow: 0 0 10px rgba(255,204,51,.7), 0 3px 0 #7a1010; }
+    #soundBtn { backdrop-filter: none; background: rgba(20,25,60,.85); }
+    .modal { backdrop-filter: none; background: rgba(0,0,0,.85); }
+    .door-wrap { box-shadow: 0 4px 10px rgba(0,0,0,.5); }
+    .door { box-shadow: inset 0 0 14px rgba(0,0,0,.45); }
+    .door-wrap.locked .door::before { filter: none; }
+    /* Tämän päivän luukku: sykkii vain reunan väri (kevyt), ei varjo */
+    .door-wrap.today .door { animation: pulseLite 1.6s infinite; box-shadow: inset 0 0 22px rgba(255,204,51,.7); }
+    @keyframes pulseLite { 0%,100% { border-color: #fff; } 50% { border-color: var(--gold); } }
+    /* Koko sivu ei tärise myrskyssä */
+    .storm-shake main, .storm-shake header { animation: none; }
+    .confetti { animation-name: fallLite; }
+    @keyframes fallLite { to { transform: translateY(110vh) rotate(540deg); opacity: .4; } }
+    .big-flake, .big-flake:hover { filter: drop-shadow(0 0 8px rgba(160,210,255,.9)); }
+    .flake-shard { box-shadow: none; }
+  }
 </style>
 </head>
 <body>
@@ -529,6 +553,9 @@ const SURPRISES = {
 const gifUrl = id => id.startsWith('http') ? id : `https://media.giphy.com/media/${id}/giphy.gif`;
 const thumbUrl = id => id.startsWith('http') ? id : `https://media.giphy.com/media/${id}/200w_s.gif`;
 
+// Kevyt tila puhelimille (sama ehto kuin CSS:n kevyessä tilassa)
+const LITE = matchMedia('(max-width: 600px), (pointer: coarse)').matches;
+
 const FIRST = 1, LAST = 24;
 const STORE_KEY = 'hullu-kalenteri-avatut';
 
@@ -589,7 +616,7 @@ function setupAudio() {
   master.connect(out).connect(c.destination);
 
   // Kaiku: tehdään "konserttisali" kohinasta, joka hiipuu
-  const len = c.sampleRate * 2.8;
+  const len = c.sampleRate * (LITE ? 1.2 : 2.8); // lyhyempi kaiku säästää puhelimen prosessoria
   const imp = c.createBuffer(2, len, c.sampleRate);
   for (let ch = 0; ch < 2; ch++) {
     const d = imp.getChannelData(ch);
@@ -1036,7 +1063,7 @@ function openDoor(day, wrap) {
     wrap.classList.remove('opening', 'a-' + OPEN_ANIMS[day]);
     wrap.classList.add('open');
     showModal(day);
-    confetti(day === 24 ? 80 : 30);
+    confetti(LITE ? (day === 24 ? 35 : 14) : (day === 24 ? 80 : 30));
   });
 }
 
@@ -1210,12 +1237,12 @@ function newFlake(top) {
 }
 
 function resize() {
-  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  DPR = LITE ? 1 : Math.min(window.devicePixelRatio || 1, 2);
   W = innerWidth; H = innerHeight;
   cv.width = W * DPR; cv.height = H * DPR;
   cv.style.width = W + 'px'; cv.style.height = H + 'px';
   g.setTransform(DPR, 0, 0, DPR, 0, 0);
-  const count = Math.min(420, Math.floor(W * H / 4200));
+  const count = LITE ? Math.min(110, Math.floor(W * H / 6000)) : Math.min(420, Math.floor(W * H / 4200));
   flakes = Array.from({ length: count }, () => newFlake(false));
   drift = new Array(Math.ceil(W / DRIFT_STEP) + 1).fill(0).map((_, i) => 4 + Math.sin(i * .15) * 2);
 }
@@ -1255,7 +1282,7 @@ function drawDrift() {
   grd.addColorStop(0, 'rgba(255,255,255,.95)');
   grd.addColorStop(1, 'rgba(190,210,255,.85)');
   g.fillStyle = grd;
-  g.shadowColor = 'rgba(160,200,255,.6)'; g.shadowBlur = 12;
+  if (!LITE) { g.shadowColor = 'rgba(160,200,255,.6)'; g.shadowBlur = 12; }
   g.beginPath(); g.moveTo(0, H);
   for (let i = 0; i < drift.length; i++) g.lineTo(i * DRIFT_STEP, H - drift[i]);
   g.lineTo(W, H); g.closePath(); g.fill();
@@ -1265,6 +1292,7 @@ function drawDrift() {
 function snow() {
   g.clearRect(0, 0, W, H);
   updateWind();
+  const stormPath = LITE ? new Path2D() : null;
   for (const f of flakes) {
     const depth = .4 + f.layer * .45;           // lähemmät liikkuvat tuulessa enemmän
     f.phase += f.phaseSpd;
@@ -1285,6 +1313,11 @@ function snow() {
         if (stormTarget === 0) { f.dead = true; continue; }
         if (f.y > H - (drift[Math.round(f.x / DRIFT_STEP)] || 0)) addToDrift(f.x, .08);
         if (Math.random() < .6) { f.x = -20; f.y = rnd(-50, H); } else { f.x = rnd(-W * .5, W); f.y = -20; }
+      }
+      if (LITE) { // puhelimella kaikki viirut kerätään yhteen polkuun ja piirretään kerralla
+        stormPath.moveTo(f.x, f.y);
+        stormPath.lineTo(f.x - f.vx * 2.2, f.y - f.vy * (1 + storm * 2.5) * 2.2);
+        continue;
       }
       g.globalAlpha = f.alpha * Math.min(1, storm * 1.5 + .2);
       g.strokeStyle = '#fff';
@@ -1312,6 +1345,11 @@ function snow() {
       g.drawImage(f.img, f.x - s / 2, f.y - s / 2);
     }
   }
+  if (LITE && storm > .01) {
+    g.globalAlpha = .8 * Math.min(1, storm * 1.5 + .2);
+    g.strokeStyle = '#fff'; g.lineWidth = 2.2; g.lineCap = 'butt';
+    g.stroke(stormPath);
+  }
   g.globalAlpha = 1;
   if (flakes.some(f => f.dead)) flakes = flakes.filter(f => !f.dead);
   blizzard.style.opacity = storm > .01 ? (storm * (.42 + Math.sin(performance.now() / 180) * .08)).toFixed(3) : 0;
@@ -1333,7 +1371,7 @@ function startStorm() {
   cv.style.zIndex = 12;                  // lumi tulee kaiken päälle, myös GIF-ikkunan
   blizzard.style.display = 'block';
   // Lisätään satoja myrskyhiutaleita
-  const extra = Math.min(700, Math.floor(W * H / 1800));
+  const extra = LITE ? Math.min(220, Math.floor(W * H / 2500)) : Math.min(700, Math.floor(W * H / 1800));
   for (let i = 0; i < extra; i++) {
     flakes.push({
       storm: true, layer: 2, size: rnd(1.2, 3.8),
